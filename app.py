@@ -4,6 +4,11 @@ import os
 
 from groq import Groq
 from dotenv import load_dotenv
+import smtplib
+from email.message import EmailMessage
+import requests
+from supabase import create_client
+import uuid
 
 
 # Load environment variables
@@ -15,7 +20,58 @@ if not API_KEY:
         API_KEY = st.secrets["GROQ_API_KEY"]
     except Exception:
         API_KEY = None
+# Supabase connection
+SUPABASE_URL = str(st.secrets.get("SUPABASE_URL", "")).strip()
+SUPABASE_KEY = str(st.secrets.get("SUPABASE_KEY", "")).strip()
 
+supabase = None
+
+if SUPABASE_URL and SUPABASE_KEY:
+    try:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+        print("Supabase client initialized successfully.")
+    except Exception as error:
+        print("Supabase connection error:", str(error))
+else:
+    print("Supabase URL or key is missing.")
+
+supabase = None
+
+if SUPABASE_URL and SUPABASE_KEY:
+    try:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    except Exception as error:
+        print("Supabase connection error:", str(error))
+
+# Email notification function
+def send_visit_email(visitor_id):
+    try:
+        email_address = st.secrets["EMAIL_ADDRESS"]
+        email_password = st.secrets["EMAIL_APP_PASSWORD"]
+
+        visitor_code = "VIS-" + visitor_id[:8].upper()
+
+        message = EmailMessage()
+        message["Subject"] = "New visitor on your AI Digital Twin"
+        message["From"] = email_address
+        message["To"] = email_address
+
+        message.set_content(f"""
+Someone has visited your AI Digital Twin!
+
+Visitor Code: {visitor_code}
+
+Open your Admin Dashboard to view visitor activity.
+""")
+
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+            smtp.login(email_address, email_password)
+            smtp.send_message(message)
+
+        print("Visitor email notification sent.")
+
+    except Exception as error:
+        print("Email notification error:", str(error))
 
 # Page settings
 st.set_page_config(
@@ -69,6 +125,128 @@ h1 {
 """, unsafe_allow_html=True)
 
 
+# Private Admin Dashboard
+st.sidebar.markdown("### 🔐 Admin Access")
+
+page = st.sidebar.radio(
+    "Choose section",
+    ["AI Digital Twin", "Admin Dashboard"]
+)
+
+if page == "Admin Dashboard":
+
+    st.title("🔐 Private Admin Dashboard")
+
+    admin_password = ""
+
+    try:
+        admin_password = st.secrets["ADMIN_PASSWORD"]
+    except Exception:
+        pass
+
+    if not admin_password:
+        st.error("Admin password is not configured.")
+        st.stop()
+
+    entered_password = st.text_input(
+        "Enter admin password",
+        type="password"
+    )
+
+    if st.button("Login"):
+        if entered_password == admin_password:
+            st.session_state.admin_authenticated = True
+        else:
+            st.session_state.admin_authenticated = False
+            st.error("Incorrect password.")
+
+    if st.session_state.get("admin_authenticated", False):
+
+        st.success("Admin access granted.")
+
+        if supabase:
+            try:
+                sessions = (
+                    supabase.table("visitor_sessions")
+                    .select("*")
+                    .order("created_at", desc=True)
+                    .execute()
+                    .data
+                )
+
+                logs = (
+                    supabase.table("chat_logs")
+                    .select("*")
+                    .order("created_at", desc=True)
+                    .execute()
+                    .data
+                )
+
+                st.metric("Visitor Sessions", len(sessions))
+
+                st.subheader("Recruiter Conversations")
+                st.dataframe(logs, use_container_width=True)
+
+                st.subheader("Visitor History")
+                st.dataframe(sessions, use_container_width=True)
+
+            except Exception as error:
+                st.error("Could not load dashboard data.")
+                print("Dashboard error:", str(error))
+        else:
+            st.error("Supabase is not connected.")
+
+    st.stop()
+
+    entered_password = st.text_input(
+        "Enter admin password",
+        type="password"
+    )
+
+    if st.button("Login"):
+        if entered_password == admin_password:
+            st.session_state.admin_authenticated = True
+        else:
+            st.session_state.admin_authenticated = False
+            st.error("Incorrect password.")
+
+    if st.session_state.get("admin_authenticated", False):
+
+        st.success("Admin access granted.")
+
+        if supabase:
+            try:
+                sessions = (
+                    supabase.table("visitor_sessions")
+                    .select("*")
+                    .order("created_at", desc=True)
+                    .execute()
+                    .data
+                )
+
+                logs = (
+                    supabase.table("chat_logs")
+                    .select("*")
+                    .order("created_at", desc=True)
+                    .execute()
+                    .data
+                )
+
+                st.metric("Visitor Sessions", len(sessions))
+
+                st.subheader("Recruiter Conversations")
+                st.dataframe(logs, use_container_width=True)
+
+                st.subheader("Visitor History")
+                st.dataframe(sessions, use_container_width=True)
+
+            except Exception as error:
+                st.error("Could not load dashboard data.")
+                print("Dashboard error:", str(error))
+        else:
+            st.error("Supabase is not connected.")
+
+    st.stop()
 # Personal Knowledge
 PROFILE = """
 
@@ -120,11 +298,22 @@ IMPORTANT RULES:
 
 
 
+
 # Initialize chat history
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+# Visitor session identification
+if "visitor_id" not in st.session_state:
+    st.session_state.visitor_id = str(uuid.uuid4())
 
+if "visitor_code" not in st.session_state:
+    st.session_state.visitor_code = (
+        "VIS-" + st.session_state.visitor_id[:8].upper()
+    )
+
+if "intro_done" not in st.session_state:
+    st.session_state.intro_done = False
 # Website heading
 st.markdown("""
 # 🤖 AI Digital Twin
@@ -144,6 +333,58 @@ I'm the AI Digital Twin of the portfolio owner. I can help you explore their edu
 
 What would you like to know?
 """)
+
+# Compact visitor introduction form
+if not st.session_state.intro_done:
+
+    with st.container(border=True):
+        st.markdown("**Quick Introduction** · Optional")
+
+        with st.form("visitor_intro_form"):
+            col1, col2 = st.columns(2)
+
+            with col1:
+                visitor_name = st.text_input("Name")
+                visitor_email = st.text_input("Email")
+
+            with col2:
+                visitor_company = st.text_input("Company")
+                visitor_linkedin = st.text_input("LinkedIn (optional)")
+
+            submit_col, skip_col = st.columns([1, 1])
+
+            with submit_col:
+                submitted = st.form_submit_button(
+                    "Submit",
+                    use_container_width=True
+                )
+
+            with skip_col:
+                skipped = st.form_submit_button(
+                    "Skip",
+                    use_container_width=True
+                )
+
+            if submitted or skipped:
+
+                if supabase:
+                    try:
+                        supabase.table("visitor_sessions").insert({
+                            "visitor_id": st.session_state.visitor_id,
+                            "visitor_code": st.session_state.visitor_code,
+                            "visitor_name": visitor_name.strip() if submitted else None,
+                            "company": visitor_company.strip() if submitted else None,
+                            "email": visitor_email.strip() if submitted else None,
+                            "linkedin": visitor_linkedin.strip() if submitted else None
+                        }).execute()
+
+                    except Exception as error:
+                        print("Visitor details error:", str(error))
+
+                st.session_state.intro_done = True
+                send_visit_email(st.session_state.visitor_id)
+                st.rerun()
+
 
 
 # Check API key
@@ -180,14 +421,13 @@ if question:
         st.markdown(question)
 
 
-    # Prepare conversation for Groq
+       # Prepare conversation for Groq
     conversation = [
         {
             "role": "system",
             "content": PROFILE
         }
     ] + st.session_state.messages
-
 
     with st.chat_message("assistant", avatar="💭"):
 
@@ -203,7 +443,6 @@ if question:
                 answer = response.choices[0].message.content
 
                 if answer:
-
                     st.markdown(answer)
 
                     st.session_state.messages.append({
@@ -211,13 +450,22 @@ if question:
                         "content": answer
                     })
 
+                    if supabase:
+                        try:
+                            supabase.table("chat_logs").insert({
+                                "visitor_id": st.session_state.visitor_id,
+                                "question": question,
+                                "answer": answer
+                            }).execute()
+                        except Exception as error:
+                            print("Chat logging error:", str(error))
+
                 else:
                     st.warning(
                         "The AI returned an empty response. Try again."
                     )
 
             except Exception as error:
-
                 print("Groq API error:", str(error))
 
                 st.warning(
