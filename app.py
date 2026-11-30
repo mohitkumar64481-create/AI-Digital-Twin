@@ -73,12 +73,15 @@ Open your Admin Dashboard to view visitor activity.
     except Exception as error:
         print("Email notification error:", str(error))
 
+
 # Page settings
 st.set_page_config(
     page_title="AI Digital Twin",
     page_icon="🤖",
-    layout="wide"
+    layout="centered",
+    initial_sidebar_state="collapsed"
 )
+
 
 
 # Premium Black and Gold Theme
@@ -343,15 +346,14 @@ if not st.session_state.intro_done:
         with st.form("visitor_intro_form"):
             col1, col2 = st.columns(2)
 
-            with col1:
-                visitor_name = st.text_input("Name")
-                visitor_email = st.text_input("Email")
-
-            with col2:
-                visitor_company = st.text_input("Company")
-                visitor_linkedin = st.text_input("LinkedIn (optional)")
+           
+            visitor_name = st.text_input("Name")
+            visitor_email = st.text_input("Email")
+            visitor_company = st.text_input("Company")
+            visitor_linkedin = st.text_input("LinkedIn (optional)")
 
             submit_col, skip_col = st.columns([1, 1])
+
 
             with submit_col:
                 submitted = st.form_submit_button(
